@@ -2,23 +2,23 @@ package com.moo.beans.ui.wizard.steps
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.moo.beans.data.WizardStep
+import com.moo.beans.ui.components.BigMoneyField
+import com.moo.beans.ui.components.BigQuestion
 import com.moo.beans.ui.wizard.WizardScaffold
-import com.moo.beans.ui.wizard.components.MoneyTextField
-import com.moo.beans.ui.wizard.components.RuleToggle
-import com.moo.beans.ui.wizard.components.SplitPreview
 import com.moo.beans.viewmodel.WizardViewModel
 
 @Composable
@@ -29,6 +29,7 @@ fun TaxStep(
     onContinue: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val prefilled = state.taxFromReceipt
     WizardScaffold(
         step = WizardStep.Tax,
         onClose = onClose,
@@ -39,28 +40,26 @@ fun TaxStep(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .padding(horizontal = 24.dp, vertical = 24.dp),
+            verticalArrangement = Arrangement.Top,
         ) {
-            Text(
-                "Enter the tax from the receipt.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            MoneyTextField(
+            BigQuestion(text = "How much was the tax?")
+            Spacer(Modifier.height(32.dp))
+            BigMoneyField(
                 value = state.tax,
                 onValueChange = viewModel::setTax,
-                label = "Tax amount",
                 modifier = Modifier.fillMaxWidth(),
             )
-            Text("How should the tax be split?", style = MaterialTheme.typography.titleSmall)
-            RuleToggle(rule = state.taxRule, onRuleChange = viewModel::setTaxRule)
-            SplitPreview(
-                title = "Tax per person",
-                totals = state.totals,
-                amount = { it.taxShare },
-            )
+            if (prefilled) {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = "Pre-filled from your receipt — tap to edit",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
     }
 }

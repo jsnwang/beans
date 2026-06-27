@@ -1,14 +1,17 @@
 package com.moo.beans.ui
 
 import android.Manifest
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
 import androidx.camera.core.CameraSelector
-import androidx.camera.core.ExperimentalGetImage
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -31,11 +35,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -45,17 +53,21 @@ import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberPermissionState
 import com.google.accompanist.permissions.shouldShowRationale
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
-import com.moo.beans.data.LineItem
-import com.moo.beans.data.ReceiptParser
+import com.moo.beans.data.ReceiptScanException
+import com.moo.beans.data.ReceiptScanner
+import com.moo.beans.data.ScannedReceipt
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import org.koin.compose.koinInject
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
-@ExperimentalGetImage
 @OptIn(ExperimentalPermissionsApi::class)
 @Composable
 actual fun CameraCaptureScreen(
-    onItemsParsed: (List<LineItem>) -> Unit,
+    onReceiptParsed: (ScannedReceipt) -> Unit,
     onDone: () -> Unit,
 ) {
     val cameraPermission = rememberPermissionState(Manifest.permission.CAMERA)
@@ -65,7 +77,7 @@ actual fun CameraCaptureScreen(
         }
     }
     when {
-        cameraPermission.status.isGranted -> CameraView(onItemsParsed, onDone)
+        cameraPermission.status.isGranted -> CameraView(onReceiptParsed, onDone)
         cameraPermission.status.shouldShowRationale -> PermissionMessage(
             message = "Camera access lets the app scan a receipt and pre-fill items.",
             actionLabel = "Grant",
@@ -81,22 +93,26 @@ actual fun CameraCaptureScreen(
     }
 }
 
-@ExperimentalGetImage
+private data class CapturedPhoto(val jpeg: ByteArray, val rotationDegrees: Int)
+
 @Composable
 private fun CameraView(
-    onItemsParsed: (List<LineItem>) -> Unit,
+    onReceiptParsed: (ScannedReceipt) -> Unit,
     onDone: () -> Unit,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    var parsing by remember { mutableStateOf(false) }
-    var parseError by remember { mutableStateOf<String?>(null) }
+    val scanner = koinInject<ReceiptScanner>()
+    val scope = rememberCoroutineScope()
+    var scanJob by remember { mutableStateOf<Job?>(null) }
+    var snapshot by remember { mutableStateOf<ImageBitmap?>(null) }
+    var scanError by remember { mutableStateOf<String?>(null) }
     val executor = remember { ContextCompat.getMainExecutor(context) }
     val imageCapture = remember { ImageCapture.Builder().build() }
     val previewView = remember {
         PreviewView(context).apply { scaleType = PreviewView.ScaleType.FILL_CENTER }
     }
-    val recognizer = remember { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
+    val scanning = scanJob?.isActive == true
 
     DisposableEffect(lifecycleOwner) {
         val providerFuture = ProcessCameraProvider.getInstance(context)
@@ -114,7 +130,7 @@ private fun CameraView(
                     imageCapture,
                 )
             } catch (_: Exception) {
-                // Handle error
+                // Provider can fail to bind; the user can back out.
             }
         }, executor)
         onDispose {
@@ -123,15 +139,43 @@ private fun CameraView(
                     providerFuture.get().unbindAll()
                 }
             } catch (_: Exception) {
-                // Handle error
+                // Best-effort teardown.
             }
-            recognizer.close()
         }
     }
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
-        parseError?.let { err ->
+
+        if (scanning && snapshot == null) {
+            Box(modifier = Modifier.fillMaxSize().background(Color.Black))
+        }
+
+        snapshot?.let { bmp ->
+            Image(
+                bitmap = bmp,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+            )
+        }
+
+        if (scanning) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.45f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator(color = Color.White)
+                    Spacer(Modifier.height(12.dp))
+                    Text("Processing receipt…", color = Color.White)
+                }
+            }
+        }
+
+        scanError?.let { err ->
             Text(
                 text = err,
                 color = Color.White,
@@ -142,6 +186,7 @@ private fun CameraView(
                     .padding(8.dp),
             )
         }
+
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -149,17 +194,19 @@ private fun CameraView(
                 .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            if (parsing) {
-                CircularProgressIndicator(color = Color.White)
-                Spacer(Modifier.height(12.dp))
-                Text("Reading receipt…", color = Color.White)
+            if (scanning) {
+                CameraCancelButton(onClick = {
+                    scanJob?.cancel()
+                    scanJob = null
+                    snapshot = null
+                })
             } else {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    OutlinedButton(onClick = onDone) { Text("Cancel") }
+                    CameraCancelButton(onClick = onDone)
                     Box(
                         modifier = Modifier
                             .size(72.dp)
@@ -169,18 +216,27 @@ private fun CameraView(
                     ) {
                         Button(
                             onClick = {
-                                parsing = true
-                                parseError = null
-                                capture(
-                                    imageCapture = imageCapture,
-                                    executor = executor,
-                                    recognizer = recognizer,
-                                    onItemsParsed = onItemsParsed,
-                                    onError = { msg ->
-                                        parsing = false
-                                        parseError = msg
-                                    },
-                                )
+                                scanError = null
+                                snapshot = previewView.bitmap?.asImageBitmap()
+                                scanJob = scope.launch {
+                                    try {
+                                        val captured = captureJpeg(imageCapture, executor)
+                                        snapshot = decodeToImageBitmap(captured.jpeg, captured.rotationDegrees)
+                                        val result = scanner.scan(captured.jpeg)
+                                        if (result.items.isEmpty()) {
+                                            scanError = "No items detected — try again or add manually"
+                                            snapshot = null
+                                        } else {
+                                            onReceiptParsed(result)
+                                        }
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        scanError = (e as? ReceiptScanException)?.message
+                                            ?: "Capture failed: ${e.message ?: "unknown"}"
+                                        snapshot = null
+                                    }
+                                }
                             },
                             modifier = Modifier.size(64.dp).clip(CircleShape),
                         ) {}
@@ -192,43 +248,51 @@ private fun CameraView(
     }
 }
 
-@ExperimentalGetImage
-private fun capture(
+private suspend fun captureJpeg(
     imageCapture: ImageCapture,
     executor: java.util.concurrent.Executor,
-    recognizer: com.google.mlkit.vision.text.TextRecognizer,
-    onItemsParsed: (List<LineItem>) -> Unit,
-    onError: (String) -> Unit,
-) {
+): CapturedPhoto = suspendCancellableCoroutine { cont ->
     imageCapture.takePicture(executor, object : ImageCapture.OnImageCapturedCallback() {
         override fun onCaptureSuccess(image: ImageProxy) {
-            val mediaImage = image.image
-            if (mediaImage == null) {
-                onError("Could not read captured image")
+            try {
+                val buffer = image.planes[0].buffer
+                val bytes = ByteArray(buffer.remaining())
+                buffer.get(bytes)
+                cont.resume(CapturedPhoto(bytes, image.imageInfo.rotationDegrees))
+            } catch (e: Exception) {
+                cont.resumeWithException(e)
+            } finally {
                 image.close()
-                return
             }
-            val input = InputImage.fromMediaImage(mediaImage, image.imageInfo.rotationDegrees)
-            recognizer.process(input)
-                .addOnSuccessListener { text ->
-                    val lines = text.textBlocks.flatMap { block -> block.lines.map { it.text } }
-                    val items = ReceiptParser.parse(lines)
-                    if (items.isEmpty()) {
-                        onError("No items detected — try again or add manually")
-                    } else {
-                        onItemsParsed(items)
-                    }
-                }
-                .addOnFailureListener { e ->
-                    onError("OCR failed: ${e.localizedMessage ?: "unknown"}")
-                }
-                .addOnCompleteListener { image.close() }
         }
 
         override fun onError(exc: ImageCaptureException) {
-            onError("Capture failed: ${exc.localizedMessage ?: "unknown"}")
+            cont.resumeWithException(exc)
         }
     })
+}
+
+private fun decodeToImageBitmap(jpeg: ByteArray, rotationDegrees: Int): ImageBitmap {
+    val bitmap = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size)
+    val oriented = if (rotationDegrees == 0) bitmap else {
+        val matrix = Matrix().apply { postRotate(rotationDegrees.toFloat()) }
+        Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+    }
+    return oriented.asImageBitmap()
+}
+
+/** A high-contrast Cancel pill that stays legible over the live camera viewfinder. */
+@Composable
+private fun CameraCancelButton(onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = Color.Black.copy(alpha = 0.5f),
+            contentColor = Color.White,
+        ),
+    ) {
+        Text("Cancel")
+    }
 }
 
 @Composable

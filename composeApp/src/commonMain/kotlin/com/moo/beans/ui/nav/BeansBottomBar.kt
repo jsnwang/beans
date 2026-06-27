@@ -1,6 +1,8 @@
 package com.moo.beans.ui.nav
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,12 +29,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.moo.beans.ui.Screen
 
-private val BarHeight = 72.dp
-private val FabSize = 56.dp
+val BeansBarHeight = 72.dp
+val BeansFabSize = 56.dp
+
+/** A tab is selected for its own route and any drill-down route nested under it, e.g. "settings/x". */
+private fun isRouteSelected(currentRoute: String?, tabRoute: String): Boolean =
+    currentRoute == tabRoute || currentRoute?.startsWith("$tabRoute/") == true
 
 /**
  * Five-slot bottom navigation: four tabs flanking a centered circular FAB.
@@ -43,24 +50,26 @@ fun BeansBottomBar(
     tabs: List<Screen>,
     currentRoute: String?,
     onTabSelected: (Screen) -> Unit,
-    onFabClick: () -> Unit,
 ) {
-    Surface(tonalElevation = 3.dp, shadowElevation = 8.dp) {
+    Surface(tonalElevation = 0.dp, shadowElevation = 0.dp) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .height(BarHeight),
+                .height(BeansBarHeight),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             tabs.take(2).forEach { screen ->
-                BarItem(screen, currentRoute == screen.route) { onTabSelected(screen) }
+                BarItem(screen, isRouteSelected(currentRoute, screen.route)) { onTabSelected(screen) }
             }
+            // Reserve the center slot. The + FAB is drawn as a persistent overlay above the bar
+            // (see MainScreen) so its +→× rotation is continuous, never a swap; tapping it opens the
+            // AddReceiptSheet modal bottom sheet.
             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                FabButton(onFabClick)
+                Spacer(Modifier.size(BeansFabSize))
             }
             tabs.drop(2).forEach { screen ->
-                BarItem(screen, currentRoute == screen.route) { onTabSelected(screen) }
+                BarItem(screen, isRouteSelected(currentRoute, screen.route)) { onTabSelected(screen) }
             }
         }
     }
@@ -98,8 +107,15 @@ private fun RowScope.BarItem(
     }
 }
 
+/** The centered circular `+` action button. Shared by the bottom bar and the speed-dial overlay. */
 @Composable
-private fun FabButton(onClick: () -> Unit) {
+fun BeansFab(onClick: () -> Unit, expanded: Boolean) {
+    // A 45° rotation turns the "+" into an "×" while the add menu is open.
+    val rotation by animateFloatAsState(
+        targetValue = if (expanded) 45f else 0f,
+        animationSpec = spring(),
+        label = "fabRotation",
+    )
     Surface(
         onClick = onClick,
         shape = CircleShape,
@@ -107,10 +123,14 @@ private fun FabButton(onClick: () -> Unit) {
         contentColor = MaterialTheme.colorScheme.onPrimary,
         tonalElevation = 6.dp,
         shadowElevation = 6.dp,
-        modifier = Modifier.size(FabSize),
+        modifier = Modifier.size(BeansFabSize),
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Icon(Icons.Filled.Add, contentDescription = "Add receipt")
+            Icon(
+                Icons.Filled.Add,
+                contentDescription = if (expanded) "Close menu" else "Add receipt",
+                modifier = Modifier.graphicsLayer { rotationZ = rotation },
+            )
         }
     }
 }

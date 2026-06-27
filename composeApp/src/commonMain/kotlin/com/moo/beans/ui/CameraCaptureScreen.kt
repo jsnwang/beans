@@ -1,10 +1,10 @@
 package com.moo.beans.ui
 
 import androidx.compose.runtime.Composable
-import com.moo.beans.data.LineItem
+import com.moo.beans.data.ScannedReceipt
 
 @Composable
 expect fun CameraCaptureScreen(
-    onItemsParsed: (List<LineItem>) -> Unit,
+    onReceiptParsed: (ScannedReceipt) -> Unit,
     onDone: () -> Unit,
 )

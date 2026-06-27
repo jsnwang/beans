@@ -1,16 +1,23 @@
 package com.moo.beans.data
 
+import kotlinx.datetime.Clock
+import kotlinx.serialization.Serializable
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
 @OptIn(ExperimentalUuidApi::class)
-private fun newId(): String = Uuid.random().toString()
+internal fun newId(): String = Uuid.random().toString()
 
+/** Current wall-clock time as epoch milliseconds. Used to stamp newly saved receipts. */
+fun nowMillis(): Long = Clock.System.now().toEpochMilliseconds()
+
+@Serializable
 data class Person(
     val id: String = newId(),
     val name: String,
 )
 
+@Serializable
 data class LineItem(
     val id: String = newId(),
     val description: String,

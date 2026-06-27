@@ -19,18 +19,18 @@ fun RuleToggle(
 ) {
     SingleChoiceSegmentedButtonRow(modifier = modifier) {
         SegmentedButton(
-            selected = rule == SplitRule.Even,
-            onClick = { onRuleChange(SplitRule.Even) },
-            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-        ) {
-            Text("Split evenly")
-        }
-        SegmentedButton(
             selected = rule == SplitRule.Proportional,
             onClick = { onRuleChange(SplitRule.Proportional) },
+            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+        ) {
+            Text("Proportional")
+        }
+        SegmentedButton(
+            selected = rule == SplitRule.Even,
+            onClick = { onRuleChange(SplitRule.Even) },
             shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
         ) {
-            Text("By item cost")
+            Text("Even")
         }
     }
 }

@@ -9,7 +9,7 @@ import org.koin.android.ext.koin.androidLogger
 class BeansApplication : Application() {
     override fun onCreate() {
         super.onCreate()
-        initKoin {
+        initKoin(geminiApiKey = BuildConfig.GEMINI_API_KEY) {
             androidLogger()
             androidContext(this@BeansApplication)
         }

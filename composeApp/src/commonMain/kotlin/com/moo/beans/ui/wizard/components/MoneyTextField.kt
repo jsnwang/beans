@@ -5,8 +5,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import com.moo.beans.util.toFixed2
 
 private val MoneyRegex = Regex("""^\d*\.?\d{0,2}$""")
 
@@ -22,7 +24,7 @@ fun MoneyTextField(
     OutlinedTextField(
         value = value,
         onValueChange = { input ->
-            if (input.isEmpty() || (input.length <= 8 && input.matches(MoneyRegex))) {
+            if (input.isEmpty() || (input.length <= 10 && input.matches(MoneyRegex))) {
                 onValueChange(input)
             }
         },
@@ -33,6 +35,10 @@ fun MoneyTextField(
             keyboardType = KeyboardType.Decimal,
             imeAction = imeAction,
         ),
-        modifier = modifier,
+        modifier = modifier.onFocusChanged { focusState ->
+            if (!focusState.isFocused && value.isNotEmpty()) {
+                onValueChange((value.toDoubleOrNull() ?: 0.0).toFixed2())
+            }
+        },
     )
 }

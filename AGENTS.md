@@ -78,54 +78,57 @@ The `:composeApp` Cocoapods integration runs `./gradlew :composeApp:syncFramewor
 ## Key Files
 
 ### `shared/src/commonMain`
-- `data/ThemeMode.kt` — sealed interface (`System`, `Seeded(argb: Long)`). **No** Compose `Color` here — UI module converts.
-- `data/ThemeRepository.kt` — `mode: Flow<ThemeMode>`, `setMode(...)`. App-wide cross-cutting state.
+- `data/ThemeRepository.kt` — `darkPreference: Flow<DarkModePreference>`, `setDarkPreference(...)`. App-wide cross-cutting state.
+- `data/DarkModePreference.kt` — `enum { System, Light, Dark }`.
 - `data/SplitterRepository.kt` — wraps DataStore for `SAVED_NAMES`.
 - `data/SplitterModels.kt` — `LineItem`, `Person`, `PersonTotal`. IDs via `kotlin.uuid.Uuid` (experimental, opt-in).
-- `data/ReceiptParser.kt` — pure: `List<String>` → `List<LineItem>`.
+- `data/ReceiptScanner.kt` — `interface ReceiptScanner { suspend fun scan(jpeg: ByteArray): List<LineItem> }` + `ReceiptScanException`.
+- `data/GeminiReceiptScanner.kt` — Ktor-based impl. POSTs the JPEG (base64, inline) to `gemini-2.5-flash:generateContent` with a `response_schema` for `[{description, price}]`, maps the result to `LineItem`s. Maps 401/403/429/IOException to user-friendly `ReceiptScanException` messages.
+- `data/GeminiConfig.kt` / `data/GeminiDto.kt` — config (API key) + request/response @Serializable DTOs.
 - `data/PreferencesKeys.kt` — DataStore keys.
 - `data/DataStoreFactory.kt` — `createDataStore(producePath: () -> String)` using `PreferenceDataStoreFactory.createWithPath` (okio path).
-- `viewmodel/*` — `CalculatorViewModel`, `SettingsViewModel`, `SplitterViewModel` + `XxxUiState` siblings. Use multiplatform `ViewModel` + `viewModelScope`.
+- `data/ReceiptsRepository.kt` — persists `Receipt` objects to DataStore.
+- `viewmodel/*` — `CalculatorViewModel`, `SettingsViewModel`, `WizardViewModel`, `ReceiptsViewModel` + `XxxUiState` siblings. Use multiplatform `ViewModel` + `viewModelScope`.
 - `util/Money.kt` — `Double.toFixed2()`, `Double.toMoney()` — pure-Kotlin replacements for `String.format("%.2f", ...)` and `BigDecimal.HALF_UP`.
-- `di/SharedModule.kt` — Koin module: repos as `single`, ViewModels as `factory` (KMP Koin doesn't have the `viewModel` DSL — that's Android-only; `koinViewModel<T>()` from `koin-compose-viewmodel` resolves the factory).
+- `di/SharedModule.kt` — Koin module: repos + `HttpClient` (Ktor with `ContentNegotiation` JSON) + `ReceiptScanner` as `single`; ViewModels as `factory` (KMP Koin doesn't have the `viewModel` DSL — that's Android-only; `koinViewModel<T>()` from `koin-compose-viewmodel` resolves the factory).
 - `di/PlatformModule.kt` — `expect val platformModule: Module`.
-- `di/InitKoin.kt` — `initKoin { ... }` entry point used by both apps.
+- `di/InitKoin.kt` — `initKoin(geminiApiKey, ...)` entry point used by both apps. Registers `GeminiConfig(geminiApiKey)`.
 
 ### `shared/src/androidMain`
 - `di/PlatformModule.android.kt` — single `DataStore<Preferences>` using `androidContext().filesDir`.
 
 ### `shared/src/iosMain`
 - `di/PlatformModule.ios.kt` — single `DataStore<Preferences>` using `NSFileManager` `NSDocumentDirectory`.
-- `di/InitKoinIos.kt` — `initKoinIos()` Swift-callable wrapper.
+- `di/InitKoinIos.kt` — `initKoinIos(geminiApiKey: String)` Swift-callable wrapper. Swift reads the key from `Info.plist` and calls `InitKoinIosKt.doInitKoinIos(geminiApiKey: ...)`.
 
 ### `composeApp/src/commonMain`
 - `BeansApp.kt` — root: pulls `ThemeRepository` via `koinInject()`, observes mode, wraps `BeansNav` in `BeansTheme`. NavHost wires the four destinations including hidden `SPLITTER_CAMERA_ROUTE`.
 - `ui/Screen.kt` — sealed nav routes (`Calculator`, `Splitter`, `Settings`) + companion `SPLITTER_CAMERA_ROUTE`.
 - `ui/CalculatorScreen.kt` — bill input, tip slider, lock toggle (Material `Icons.Filled.Lock` / `LockOpen` — no `R.drawable`).
-- `ui/SettingsScreen.kt` — min/max tip stepper pair, accent color dropdown including "System".
+- `ui/SettingsScreen.kt` — Light/System/Dark segmented selector, min/max tip stepper pair.
 - `ui/SplitterScreen.kt` — receipt OCR + manual entry + assignment + per-person totals.
 - `ui/CameraCaptureScreen.kt` — `expect Composable` taking `SplitterViewModel + onDone`.
 - `ui/TotalTextField.kt` — numeric input.
-- `ui/theme/Theme.kt` — `BeansTheme(mode, useDarkTheme)`. `Seeded` always uses material-kolor; `System` calls `expect platformSystemColorScheme(useDarkTheme)`.
-- `ui/theme/ThemeOption.kt` — sealed `System | Named(enum)` for the Settings dropdown.
+- `ui/theme/Theme.kt` — `BeansTheme(darkPreference)`. Always tries `expect platformSystemColorScheme(useDarkTheme)` first, falls back to a fixed default seed via material-kolor.
+- `ui/theme/ThemeOption.kt` — removed (accent color picker is out of scope).
 - `ads/AdBanner.kt` — `expect Composable AdBanner(modifier)`. Slotted in `BeansApp`'s bottomBar above the `NavigationBar`, persistent across all main screens, hidden on the camera screen along with the nav bar.
 - `ads/Ads.kt` — `expect fun startAds()` + `AdUnits` constants (currently Google's TEST IDs).
 
 ### `composeApp/src/androidMain`
-- `ui/CameraCaptureScreen.android.kt` — Accompanist permissions + CameraX `PreviewView` (via `AndroidView`) + ML Kit text recognition.
+- `ui/CameraCaptureScreen.android.kt` — Accompanist permissions + CameraX `PreviewView` (via `AndroidView`). On capture, reads JPEG bytes from `ImageProxy.planes[0].buffer` (via `suspendCancellableCoroutine`) and hands them to the injected `ReceiptScanner`.
 - `ui/theme/Theme.android.kt` — returns `dynamic{Light,Dark}ColorScheme(LocalContext.current)` on API 31+; null on lower.
 - `ads/AdBanner.android.kt` — wraps `com.google.android.gms.ads.AdView` in `AndroidView`. Banner size = `AdSize.BANNER` (320×50).
 - `ads/Ads.android.kt` — `MobileAds.initialize(getKoin().get<Context>())`. Called from `BeansApplication.onCreate` after Koin setup.
 
 ### `composeApp/src/iosMain`
 - `MainViewController.kt` — `fun MainViewController(): UIViewController = ComposeUIViewController { BeansApp() }`. Swift calls this.
-- `ui/CameraCaptureScreen.ios.kt` — AVFoundation (`AVCaptureSession` + `AVCapturePhotoOutput` + `AVCaptureVideoPreviewLayer`) embedded in `UIKitView`; Vision framework's `VNRecognizeTextRequest` for OCR. `PhotoCaptureDelegate : NSObject(), AVCapturePhotoCaptureDelegateProtocol`.
+- `ui/CameraCaptureScreen.ios.kt` — AVFoundation (`AVCaptureSession` + `AVCapturePhotoOutput` + `AVCaptureVideoPreviewLayer`) embedded in `UIKitView`. `AVCapturePhoto.fileDataRepresentation()` → ByteArray (via `memcpy` + `usePinned`) → injected `ReceiptScanner`. `PhotoCaptureDelegate : NSObject(), AVCapturePhotoCaptureDelegateProtocol`.
 - `ui/theme/Theme.ios.kt` — returns `null` (no system Material You on iOS — falls back to default seed).
 - `ads/AdBanner.ios.kt` — wraps `GADBannerView` (Google-Mobile-Ads-SDK Cocoapod) in `UIKitView`; pulls `rootViewController` from `LocalUIViewController`.
 - `ads/Ads.ios.kt` — `GADMobileAds.sharedInstance().startWithCompletionHandler(null)`. Called from `iOSApp.swift` after Koin init.
 
 ### `androidApp/src/main`
-- `BeansApplication.kt` — `initKoin { androidLogger(); androidContext(this) }`.
+- `BeansApplication.kt` — `initKoin(geminiApiKey = BuildConfig.GEMINI_API_KEY) { androidLogger(); androidContext(this) }`. The key is sourced from `local.properties` (`gemini.api.key=…`) and exposed via a `buildConfigField` in `androidApp/build.gradle.kts`.
 - `MainActivity.kt` — `setContent { BeansApp() }` only. No DI plumbing — Koin handles it.
 
 ### `iosApp/`
@@ -160,9 +163,10 @@ The `:composeApp` Cocoapods integration runs `./gradlew :composeApp:syncFramewor
 - **DI**: Koin (not Hilt — Hilt is Android-only and breaks KMP; not kotlin-inject-anvil — Koin is simpler for this scope).
 - **No hand-rolled ViewModelFactory** — `koinViewModel<T>()` from `koin-compose-viewmodel` resolves the factory binding declared in `sharedModule`. Old `BeansViewModelFactory` is removed.
 - **DataStore stored as okio.Path** in commonMain; per-platform path resolution (Android `filesDir`, iOS `NSDocumentDirectory`) lives in the platform Koin module — not in expect/actual.
-- **Theme `System` mode** — Android does Material You via dynamic{Light,Dark}ColorScheme; iOS has no equivalent so it falls back to the default seed via material-kolor. Encoded as a single expect Composable returning `ColorScheme?`.
+- **Accent color** — no user-facing picker. Android always uses Material You via dynamic{Light,Dark}ColorScheme (API 31+); iOS has no equivalent so it falls back to a fixed default seed via material-kolor. Encoded as a single expect Composable returning `ColorScheme?`.
 - **Currency formatting** — `Double.toFixed2()` / `toMoney()` in `shared/.../util/Money.kt`. **Do not** reach for `BigDecimal` / `String.format` / `java.util.Locale` — JVM-only, won't compile on iOS.
 - **IDs** — `kotlin.uuid.Uuid.random().toString()`. **Do not** use `java.util.UUID`.
+- **Strings** — Use positional arguments like `%1$s` or `%1$d` in `strings.xml`. Use standard XML entity escaping for apostrophes (`&apos;`).
 
 ## DataStore Keys (all in `data/PreferencesKeys.kt`)
 
@@ -171,8 +175,6 @@ The `:composeApp` Cocoapods integration runs `./gradlew :composeApp:syncFramewor
 | `TIP_PERCENT` | Int | 15 | Current tip percentage |
 | `LOCK` | Boolean | false | Lock tip slider |
 | `SAVED_NAMES` | String | `""` | Newline-delimited recurring names |
-| `ACCENT_COLOR` | Long (ARGB) | `0xFF6650A4` | Material3 seed color. Long (not Int) so unsigned ARGB doesn't sign-extend negative. |
-| `USE_SYSTEM_THEME` | Boolean | false | When true, ignore `ACCENT_COLOR` and use platform System theme |
 | `TIP_MIN` | Int | 10 | Minimum tip % on slider |
 | `TIP_MAX` | Int | 20 | Maximum tip % on slider |
 
@@ -180,9 +182,10 @@ The `:composeApp` Cocoapods integration runs `./gradlew :composeApp:syncFramewor
 
 | Screen | Status | Purpose |
 |--------|--------|---------|
-| Calculator | shipped | Tip calc, lock toggle, tip % slider |
-| Splitter | shipped | Camera → OCR → assign line items → per-person totals; manual entry too |
-| Settings | shipped | Accent seed picker, configurable min/max tip range |
+| People | shipped | Aggregate balances of who owes whom |
+| Splitter | shipped | The add-receipt wizard: Name → People → Source → Items → Assign → Tax → Tip → Totals |
+| Receipts | shipped | List of saved receipts with edit/breakdown options |
+| Settings | shipped | Drill-down list: Dark Mode, Tip/Tax preferences, Support, Beans Pro |
 
 ## KMP Gotchas Worth Knowing
 
@@ -218,7 +221,7 @@ AdMob banner pinned above the bottom nav bar, persistent across Calculator/Split
 - **`app-ads.txt`** on the marketing domain.
 
 ### Pro IAP (not implemented)
-One-time non-consumable purchase that gates the ad and unlocks the full accent palette.
+One-time non-consumable purchase that gates the ad.
 - Play Billing Library on Android, StoreKit 2 on iOS.
 - Pricing: $1.99.
 - `HAS_PRO` boolean key in DataStore caches entitlement. Verify against Play Billing / StoreKit on app start — don't trust the cached flag alone.

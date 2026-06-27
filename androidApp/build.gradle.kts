@@ -1,7 +1,15 @@
+import java.io.FileInputStream
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.compose.compiler)
+}
+
+val geminiApiKey: String = run {
+    val f = rootProject.file("local.properties")
+    if (!f.exists()) "" else Properties().apply { load(FileInputStream(f)) }.getProperty("gemini.api.key", "")
 }
 
 android {
@@ -14,6 +22,14 @@ android {
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionCode = 4
         versionName = "2.0"
+        buildConfigField("String", "GEMINI_API_KEY", "\"$geminiApiKey\"")
+
+        // NobodyWho's llama.cpp lib (libnobodywho_uniffi.so) ships only for 64-bit ABIs, and an
+        // on-device LLM needs a 64-bit device anyway. Restrict ABIs so Play never serves a build
+        // missing the native lib to a 32-bit device.
+        ndk {
+            abiFilters += listOf("arm64-v8a", "x86_64")
+        }
     }
 
     ndkVersion = "28.0.12433566"
@@ -34,6 +50,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     packaging {
         jniLibs {

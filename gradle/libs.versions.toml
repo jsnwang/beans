@@ -7,7 +7,7 @@ compose-multiplatform = "1.7.3"
 # Android
 android-compileSdk = "36"
 android-targetSdk = "35"
-android-minSdk = "24"
+android-minSdk = "26"
 
 # AndroidX core / activity (androidApp only)
 androidx-activity-compose = "1.9.3"
@@ -31,9 +31,14 @@ kermit = "2.0.4"
 # Theming
 material-kolor = "2.0.0"
 
-# Android-only (camera + OCR + ads)
+# HTTP (KMP)
+ktor = "3.0.2"
+
+# On-device LLM (Android only — llama.cpp via NobodyWho)
+nobodywho = "1.1.0"
+
+# Android-only (camera + ads)
 camerax = "1.6.1"
-mlkit-text-recognition = "16.0.1"
 androidx-graphics-path = "1.1.0"
 accompanist-permissions = "0.36.0"
 play-services-ads = "23.6.0"
@@ -73,13 +78,22 @@ kermit = { module = "co.touchlab:kermit", version.ref = "kermit" }
 # Theming
 material-kolor = { module = "com.materialkolor:material-kolor", version.ref = "material-kolor" }
 
-# Android-only (camera + OCR + permissions)
+# HTTP (Ktor — KMP, used to call Gemini API)
+ktor-client-core = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
+ktor-client-content-negotiation = { module = "io.ktor:ktor-client-content-negotiation", version.ref = "ktor" }
+ktor-serialization-kotlinx-json = { module = "io.ktor:ktor-serialization-kotlinx-json", version.ref = "ktor" }
+ktor-client-okhttp = { module = "io.ktor:ktor-client-okhttp", version.ref = "ktor" }
+ktor-client-darwin = { module = "io.ktor:ktor-client-darwin", version.ref = "ktor" }
+
+# On-device LLM (Android only)
+nobodywho-android = { module = "ai.nobodywho:nobodywho-android", version.ref = "nobodywho" }
+
+# Android-only (camera + permissions + ads)
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "androidx-activity-compose" }
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "androidx-core-ktx" }
 androidx-camera-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "camerax" }
 androidx-camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "camerax" }
 androidx-camera-view = { module = "androidx.camera:camera-view", version.ref = "camerax" }
-mlkit-text-recognition = { module = "com.google.mlkit:text-recognition", version.ref = "mlkit-text-recognition" }
 accompanist-permissions = { module = "com.google.accompanist:accompanist-permissions", version.ref = "accompanist-permissions" }
 play-services-ads = { module = "com.google.android.gms:play-services-ads", version.ref = "play-services-ads" }
 androidx-graphics-path = { module = "androidx.graphics:graphics-path", version.ref = "androidx-graphics-path" }

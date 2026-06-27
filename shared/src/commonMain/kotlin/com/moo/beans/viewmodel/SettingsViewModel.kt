@@ -7,7 +7,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.moo.beans.data.DarkModePreference
 import com.moo.beans.data.PreferencesKeys
-import com.moo.beans.data.ThemeMode
+import com.moo.beans.data.SplitRule
+import com.moo.beans.data.SplitterRepository
 import com.moo.beans.data.ThemeRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,6 +19,7 @@ import kotlinx.coroutines.launch
 class SettingsViewModel(
     private val dataStore: DataStore<Preferences>,
     private val themeRepository: ThemeRepository,
+    private val splitterRepository: SplitterRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SettingsUiState())
@@ -35,13 +37,18 @@ class SettingsViewModel(
             }
         }
         viewModelScope.launch {
-            themeRepository.mode.collect { mode ->
-                _uiState.update { it.copy(themeMode = mode) }
+            themeRepository.darkPreference.collect { darkMode ->
+                _uiState.update { it.copy(darkMode = darkMode) }
             }
         }
         viewModelScope.launch {
-            themeRepository.darkPreference.collect { darkMode ->
-                _uiState.update { it.copy(darkMode = darkMode) }
+            splitterRepository.defaultTipRule.collect { rule ->
+                _uiState.update { it.copy(defaultTipRule = rule) }
+            }
+        }
+        viewModelScope.launch {
+            splitterRepository.defaultTaxRule.collect { rule ->
+                _uiState.update { it.copy(defaultTaxRule = rule) }
             }
         }
     }
@@ -63,12 +70,16 @@ class SettingsViewModel(
         }
     }
 
-    fun setThemeMode(mode: ThemeMode) {
-        viewModelScope.launch { themeRepository.setMode(mode) }
-    }
-
     fun setDarkMode(preference: DarkModePreference) {
         viewModelScope.launch { themeRepository.setDarkPreference(preference) }
+    }
+
+    fun setDefaultTipRule(rule: SplitRule) {
+        viewModelScope.launch { splitterRepository.setDefaultTipRule(rule) }
+    }
+
+    fun setDefaultTaxRule(rule: SplitRule) {
+        viewModelScope.launch { splitterRepository.setDefaultTaxRule(rule) }
     }
 
     companion object {
