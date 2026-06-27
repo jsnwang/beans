@@ -1,5 +1,6 @@
 package com.moo.beans.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -22,17 +24,30 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.UIKitView
-import com.moo.beans.data.LineItem
-import com.moo.beans.data.ReceiptParser
+import com.moo.beans.data.ReceiptScanException
+import com.moo.beans.data.ReceiptScanner
+import com.moo.beans.data.ScannedReceipt
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.ObjCSignatureOverride
+import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.usePinned
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import org.jetbrains.skia.Image as SkiaImage
+import org.koin.compose.koinInject
 import platform.AVFoundation.AVCaptureDevice
 import platform.AVFoundation.AVCaptureDeviceInput
 import platform.AVFoundation.AVCaptureDevicePositionBack
@@ -48,18 +63,18 @@ import platform.AVFoundation.AVMediaTypeVideo
 import platform.AVFoundation.fileDataRepresentation
 import platform.AVFoundation.position
 import platform.CoreGraphics.CGRectMake
+import platform.Foundation.NSData
 import platform.Foundation.NSError
 import platform.UIKit.UIView
-import platform.Vision.VNImageRequestHandler
-import platform.Vision.VNRecognizeTextRequest
-import platform.Vision.VNRecognizedTextObservation
-import platform.Vision.VNRequestTextRecognitionLevelAccurate
 import platform.darwin.NSObject
+import platform.posix.memcpy
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 @OptIn(ExperimentalForeignApi::class)
 @Composable
 actual fun CameraCaptureScreen(
-    onItemsParsed: (List<LineItem>) -> Unit,
+    onReceiptParsed: (ScannedReceipt) -> Unit,
     onDone: () -> Unit,
 ) {
     var permissionGranted by remember { mutableStateOf<Boolean?>(null) }
@@ -81,19 +96,23 @@ actual fun CameraCaptureScreen(
             onAction = {},
             onCancel = onDone,
         )
-        true -> CameraView(onItemsParsed, onDone)
+        true -> CameraView(onReceiptParsed, onDone)
     }
 }
 
 @OptIn(ExperimentalForeignApi::class)
 @Composable
 private fun CameraView(
-    onItemsParsed: (List<LineItem>) -> Unit,
+    onReceiptParsed: (ScannedReceipt) -> Unit,
     onDone: () -> Unit,
 ) {
-    var parsing by remember { mutableStateOf(false) }
-    var parseError by remember { mutableStateOf<String?>(null) }
+    val scanner = koinInject<ReceiptScanner>()
+    val scope = rememberCoroutineScope()
+    var scanJob by remember { mutableStateOf<Job?>(null) }
+    var snapshot by remember { mutableStateOf<ImageBitmap?>(null) }
+    var scanError by remember { mutableStateOf<String?>(null) }
     val controller = remember { CameraController() }
+    val scanning = scanJob?.isActive == true
 
     DisposableEffect(Unit) {
         controller.start()
@@ -106,7 +125,36 @@ private fun CameraView(
             modifier = Modifier.fillMaxSize(),
             update = { /* no-op */ },
         )
-        parseError?.let { err ->
+
+        if (scanning && snapshot == null) {
+            Box(modifier = Modifier.fillMaxSize().background(Color.Black))
+        }
+
+        snapshot?.let { bmp ->
+            Image(
+                bitmap = bmp,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+            )
+        }
+
+        if (scanning) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.45f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator(color = Color.White)
+                    Spacer(Modifier.height(12.dp))
+                    Text("Processing receipt…", color = Color.White)
+                }
+            }
+        }
+
+        scanError?.let { err ->
             Text(
                 text = err,
                 color = Color.White,
@@ -117,6 +165,7 @@ private fun CameraView(
                     .padding(8.dp),
             )
         }
+
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -124,17 +173,19 @@ private fun CameraView(
                 .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            if (parsing) {
-                CircularProgressIndicator(color = Color.White)
-                Spacer(Modifier.height(12.dp))
-                Text("Reading receipt…", color = Color.White)
+            if (scanning) {
+                CameraCancelButton(onClick = {
+                    scanJob?.cancel()
+                    scanJob = null
+                    snapshot = null
+                })
             } else {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    OutlinedButton(onClick = onDone) { Text("Cancel") }
+                    CameraCancelButton(onClick = onDone)
                     Box(
                         modifier = Modifier
                             .size(72.dp)
@@ -144,23 +195,26 @@ private fun CameraView(
                     ) {
                         Button(
                             onClick = {
-                                parsing = true
-                                parseError = null
-                                controller.capture(
-                                    onSuccess = { lines ->
-                                        val items = ReceiptParser.parse(lines)
-                                        if (items.isEmpty()) {
-                                            parsing = false
-                                            parseError = "No items detected — try again or add manually"
+                                scanError = null
+                                scanJob = scope.launch {
+                                    try {
+                                        val jpeg = controller.captureJpeg()
+                                        snapshot = decodeToImageBitmap(jpeg)
+                                        val result = scanner.scan(jpeg)
+                                        if (result.items.isEmpty()) {
+                                            scanError = "No items detected — try again or add manually"
+                                            snapshot = null
                                         } else {
-                                            onItemsParsed(items)
+                                            onReceiptParsed(result)
                                         }
-                                    },
-                                    onError = { msg ->
-                                        parsing = false
-                                        parseError = msg
-                                    },
-                                )
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        scanError = (e as? ReceiptScanException)?.message
+                                            ?: "Capture failed: ${e.message ?: "unknown"}"
+                                        snapshot = null
+                                    }
+                                }
                             },
                             modifier = Modifier.size(64.dp).clip(CircleShape),
                         ) {}
@@ -169,6 +223,23 @@ private fun CameraView(
                 }
             }
         }
+    }
+}
+
+private fun decodeToImageBitmap(jpeg: ByteArray): ImageBitmap =
+    SkiaImage.makeFromEncoded(jpeg).toComposeImageBitmap()
+
+/** A high-contrast Cancel pill that stays legible over the live camera viewfinder. */
+@Composable
+private fun CameraCancelButton(onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = Color.Black.copy(alpha = 0.5f),
+            contentColor = Color.White,
+        ),
+    ) {
+        Text("Cancel")
     }
 }
 
@@ -228,39 +299,33 @@ private class CameraController {
         session.stopRunning()
     }
 
-    fun capture(onSuccess: (List<String>) -> Unit, onError: (String) -> Unit) {
+    suspend fun captureJpeg(): ByteArray = suspendCancellableCoroutine { cont ->
         val settings = AVCapturePhotoSettings.photoSettings()
         val delegate = PhotoCaptureDelegate(
             onPhoto = { photo ->
                 val data = photo.fileDataRepresentation()
                 if (data == null) {
-                    onError("Could not read captured image")
-                    return@PhotoCaptureDelegate
+                    cont.resumeWithException(IllegalStateException("Could not read captured image"))
+                } else {
+                    cont.resume(data.toByteArray())
                 }
-                val handler = VNImageRequestHandler(data = data, options = mapOf<Any?, Any?>())
-                val request = VNRecognizeTextRequest { request, error ->
-                    if (error != null) {
-                        onError("OCR failed: ${error.localizedDescription}")
-                        return@VNRecognizeTextRequest
-                    }
-                    val observations = request?.results
-                        ?.filterIsInstance<VNRecognizedTextObservation>()
-                        .orEmpty()
-                    val lines = observations.mapNotNull { obs ->
-                        obs.topCandidates(1u).firstOrNull()
-                            ?.let { it as? platform.Vision.VNRecognizedText }
-                            ?.string
-                    }
-                    onSuccess(lines)
-                }
-                request.recognitionLevel = VNRequestTextRecognitionLevelAccurate
-                handler.performRequests(listOf(request), null)
             },
-            onError = onError,
+            onError = { msg -> cont.resumeWithException(IllegalStateException(msg)) },
         )
         captureDelegate = delegate
         photoOutput.capturePhotoWithSettings(settings, delegate)
     }
+}
+
+@OptIn(ExperimentalForeignApi::class)
+private fun NSData.toByteArray(): ByteArray {
+    val size = length.toInt()
+    if (size == 0) return ByteArray(0)
+    val out = ByteArray(size)
+    out.usePinned { pinned ->
+        memcpy(pinned.addressOf(0), bytes, length)
+    }
+    return out
 }
 
 @OptIn(ExperimentalForeignApi::class)

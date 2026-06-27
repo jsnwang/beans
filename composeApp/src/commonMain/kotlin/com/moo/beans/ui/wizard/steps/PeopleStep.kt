@@ -1,12 +1,8 @@
 package com.moo.beans.ui.wizard.steps
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,32 +20,40 @@ fun PeopleStep(
     viewModel: WizardViewModel,
     onClose: () -> Unit,
     onContinue: () -> Unit,
+    onBack: (() -> Unit)? = null,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     WizardScaffold(
         step = WizardStep.People,
         onClose = onClose,
+        onBack = onBack,
         continueEnabled = state.people.isNotEmpty(),
         onContinue = onContinue,
     ) { padding ->
+        // The PeoplePicker now contains its own LazyColumn (scrolling list).
+        // To avoid the "VerticalScroll nested inside LazyColumn" crash, 
+        // we remove the verticalScroll modifier from this parent Column.
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
+                .padding(padding),
         ) {
-            Text(
-                "Add everyone splitting this receipt.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(16.dp))
+            Column(
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 24.dp)
+            ) {
+                Text(
+                    "Who's splitting this?",
+                    style = MaterialTheme.typography.headlineLarge,
+                )
+            }
+            
             PeoplePicker(
                 people = state.people,
+                recentNames = state.recentNames,
                 savedNames = state.savedNames,
                 onAddPerson = viewModel::addPerson,
                 onRemovePerson = viewModel::removePerson,
+                modifier = Modifier.weight(1f)
             )
         }
     }

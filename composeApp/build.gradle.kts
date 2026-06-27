@@ -75,7 +75,6 @@ kotlin {
             implementation(libs.androidx.camera.lifecycle)
             implementation(libs.androidx.camera.view)
             implementation(libs.guava)
-            implementation(libs.mlkit.text.recognition)
             implementation(libs.accompanist.permissions)
             implementation(libs.play.services.ads)
         }

@@ -1,0 +1,31 @@
+<resources>
+    <!-- Assign Step -->
+    <string name="assign_title">Who had what?</string>
+    <string name="assign_subtitle">Assign people to each item. If multiple people are selected, the cost is split equally.</string>
+
+    <plurals name="unassigned_items_warning">
+        <item quantity="one">%1$d item still unassigned. It won&apos;t be billed to anyone.</item>
+        <item quantity="other">%1$d items still unassigned. They won&apos;t be billed to anyone.</item>
+    </plurals>
+
+    <!-- Payer Step -->
+    <string name="payer_title">Who paid?</string>
+    <string name="payer_subtitle">Select the person who paid for the bill.</string>
+
+    <!-- Items Step -->
+    <string name="items_title">What&apos;s on the receipt?</string>
+    <string name="items_subtitle_scan">Confirm the items and prices below.</string>
+    <string name="items_subtitle_manual">Add the items and prices from your receipt.</string>
+    <string name="items_add_button">Add item</string>
+    <string name="items_header_item">ITEM</string>
+    <string name="items_header_price">PRICE</string>
+    <string name="items_subtotal">Subtotal</string>
+
+    <!-- Totals Step -->
+    <string name="totals_name_placeholder">Name this receipt</string>
+    <string name="totals_name_edit">Edit name</string>
+    <string name="totals_share_button">Share</string>
+    <string name="totals_copy_success">Receipt summary copied to clipboard!</string>
+    <string name="totals_receipt_total">Receipt total</string>
+    <string name="totals_who_paid">Who paid?</string>
+</resources>

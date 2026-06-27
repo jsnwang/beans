@@ -60,7 +60,7 @@ class CalculatorViewModel(private val dataStore: DataStore<Preferences>) : ViewM
         val state = _uiState.value
         val amount = state.total.toDoubleOrNull()
         if (amount == null || amount <= 0.0) {
-            _uiState.update { it.copy(tip = "0", tipPlusTotal = "0") }
+            _uiState.update { it.copy(tip = 0.0.toFixed2(), tipPlusTotal = 0.0.toFixed2()) }
             return
         }
         val tip = amount * (state.tipPercent / 100.0)

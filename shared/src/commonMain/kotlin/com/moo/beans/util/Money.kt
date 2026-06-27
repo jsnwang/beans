@@ -16,5 +16,12 @@ fun Double.toFixed2(): String {
     return "$sign$whole.$frac"
 }
 
-/** Format as a money string with leading $ ("$12.34"). */
-fun Double.toMoney(): String = "$" + this.toFixed2()
+/** Format as a money string with sign before symbol ("$12.34", "-$3.50"). */
+fun Double.toMoney(): String {
+    val fixed = this.toFixed2()
+    return if (fixed.startsWith("-")) {
+        "-$" + fixed.substring(1)
+    } else {
+        "$" + fixed
+    }
+}

@@ -7,15 +7,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import com.materialkolor.rememberDynamicColorScheme
 import com.moo.beans.data.DarkModePreference
-import com.moo.beans.data.ThemeMode
-import com.moo.beans.data.ThemeRepository
+
+private const val DEFAULT_SEED_ARGB: Long = 0xFF6650A4L
 
 @Composable
 expect fun platformSystemColorScheme(useDarkTheme: Boolean): ColorScheme?
 
 @Composable
 fun BeansTheme(
-    mode: ThemeMode,
     darkPreference: DarkModePreference = DarkModePreference.System,
     content: @Composable () -> Unit,
 ) {
@@ -24,18 +23,16 @@ fun BeansTheme(
         DarkModePreference.Light -> false
         DarkModePreference.Dark -> true
     }
-    val colors = when (mode) {
-        ThemeMode.System -> platformSystemColorScheme(useDarkTheme)
-            ?: rememberDynamicColorScheme(
-                seedColor = Color(ThemeRepository.DEFAULT_SEED_ARGB),
-                isDark = useDarkTheme,
-                isAmoled = false,
-            )
-        is ThemeMode.Seeded -> rememberDynamicColorScheme(
-            seedColor = Color(mode.argb),
+    val colors = platformSystemColorScheme(useDarkTheme)
+        ?: rememberDynamicColorScheme(
+            seedColor = Color(DEFAULT_SEED_ARGB),
             isDark = useDarkTheme,
             isAmoled = false,
         )
-    }
-    MaterialTheme(colorScheme = colors, content = content)
+    MaterialTheme(
+        colorScheme = colors,
+        typography = beansTypography(),
+        shapes = beansShapes,
+        content = content,
+    )
 }

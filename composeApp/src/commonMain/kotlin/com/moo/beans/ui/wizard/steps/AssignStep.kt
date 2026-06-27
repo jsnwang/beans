@@ -13,10 +13,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import beans.composeapp.generated.resources.Res
+import beans.composeapp.generated.resources.assign_subtitle
+import beans.composeapp.generated.resources.assign_title
+import beans.composeapp.generated.resources.unassigned_items_warning
 import com.moo.beans.data.WizardStep
 import com.moo.beans.ui.wizard.WizardScaffold
 import com.moo.beans.ui.wizard.components.AssignableItemRow
 import com.moo.beans.viewmodel.WizardViewModel
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 
 @Composable
 fun AssignStep(
@@ -30,20 +36,26 @@ fun AssignStep(
         step = WizardStep.Assign,
         onClose = onClose,
         onBack = onBack,
-        continueLabel = "See the split",
+        continueEnabled = state.unassignedItems.isEmpty() && state.realItems.isNotEmpty(),
         onContinue = onContinue,
     ) { padding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(horizontal = 16.dp),
-            contentPadding = PaddingValues(vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(horizontal = 24.dp),
+            contentPadding = PaddingValues(vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
                 Text(
-                    "Tap a name on each item to mark who shared it.",
+                    stringResource(Res.string.assign_title),
+                    style = MaterialTheme.typography.headlineLarge,
+                )
+            }
+            item {
+                Text(
+                    stringResource(Res.string.assign_subtitle),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -60,10 +72,14 @@ fun AssignStep(
             if (state.unassignedItems.isNotEmpty()) {
                 item {
                     Text(
-                        "${state.unassignedItems.size} item(s) still unassigned — " +
-                            "they won't be billed to anyone.",
+                        pluralStringResource(
+                            Res.plurals.unassigned_items_warning,
+                            state.unassignedItems.size,
+                            state.unassignedItems.size
+                        ),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(top = 8.dp)
                     )
                 }
             }
